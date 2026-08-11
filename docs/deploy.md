@@ -49,22 +49,23 @@ curl -s -X POST http://127.0.0.1:8890/api/v1/login \
 
 ## Redis Key
 
-完整数据模型见各模块 **[存储设计](design.md#存储总览)** 章节。常量：[`pkg/redisx/redisx.go`](../pkg/redisx/redisx.go)。
+完整数据模型见各模块 **[存储设计](design.md#存储总览)**。  
+Protobuf：[`rpc/proto/storage.proto`](../rpc/proto/storage.proto)；常量：[`pkg/redisx/redisx.go`](../pkg/redisx/redisx.go)。
 
-| Key | 说明 |
-|-----|------|
-| `mc:account:{username}` | 账号 |
-| `mc:token:{token}` | token → player_id |
-| `mc:player:{playerId}` | 角色 |
-| `mc:match:queue` | 匹配队列（FIFO，与 `wait` 同步） |
-| `mc:match:wait` | 入队时间 ZSet；**有效排队人数**以此为准 |
-| `mc:match:form_lock` | 凑房短锁 |
-| `mc:match:lobby:room` / `since` / `bot:next` | 大厅指针与补 bot 调度 |
-| `mc:room:node:{roomId}` | 房间所在 game 地址（终局后删除） |
-| `mc:player:room:{playerId}` | 玩家房间（终局后删除） |
-| `mc:player:gw:{playerId}` | 玩家所在 gateway |
-| `mc:push` / `mc:push:gw:{id}` | 推送 channel |
-| `mc:rank:grabs` / `mc:rank:wins` | 抢凳 / 胜场排行榜 |
+| Key | Protobuf / 说明 |
+|-----|-----------------|
+| `mc:account:{username}` | `AccountRecord` |
+| `mc:token:{token}` | `TokenRecord` |
+| `mc:player:{playerId}` | `CharacterRecord` |
+| `mc:match:queue` | List of `PlayerInfoRecord` |
+| `mc:match:wait` | ZSet；**有效排队人数**以此为准 |
+| `mc:match:form_lock` | `FormLockRecord` |
+| `mc:match:lobby:room` / `since` / `bot:next` | `LobbyRoomRecord` / `LobbySinceRecord` / `LobbyBotNextRecord` |
+| `mc:room:node:{roomId}` | `RoomNodeRecord`（终局后删除） |
+| `mc:player:room:{playerId}` | `PlayerRoomRecord`（终局后删除） |
+| `mc:player:gw:{playerId}` | `PlayerGWRecord` |
+| `mc:push` / `mc:push:gw:{id}` | Pub/Sub：`PushMessage` |
+| `mc:rank:grabs` / `mc:rank:wins` | ZSet 排行榜 |
 
 清空演示数据：`docker exec mc-redis redis-cli FLUSHDB`
 

@@ -45,48 +45,44 @@ sequenceDiagram
 
 ### 存储设计（用户域）
 
-实现：[`userlogic.go`](../../app/user-rpc/internal/logic/userlogic.go)
+实现：[`userlogic.go`](../../app/user-rpc/internal/logic/userlogic.go) · Proto：[`storage.proto`](../../rpc/proto/storage.proto) · 封装：[`redisstore`](../../pkg/redisstore/store.go)
 
-| Key 模式 | Redis 类型 | Value 类型 | TTL | 写入方 |
-|----------|------------|------------|-----|--------|
-| `mc:account:{username}` | String | JSON | 无 | user-rpc Login |
-| `mc:token:{token}` | String | `string`（player_id） | 86400s | user-rpc Login |
-| `mc:player:{playerId}` | String | JSON | 无 | user-rpc CreateCharacter |
+Value 均为 **protobuf 二进制**（`proto.Marshal`）。
 
-`username`、`playerId`、`token` 均为应用层 **`string`**（UUID 或 hex token）。
+| Key 模式 | Redis 类型 | Protobuf 消息 | TTL | 写入方 |
+|----------|------------|---------------|-----|--------|
+| `mc:account:{username}` | String | `AccountRecord` | 无 | user-rpc Login |
+| `mc:token:{token}` | String | `TokenRecord` | 86400s | user-rpc Login |
+| `mc:player:{playerId}` | String | `CharacterRecord` | 无 | user-rpc CreateCharacter |
 
-#### `mc:account:{username}`
+#### `AccountRecord`
 
-| 字段 | JSON 类型 | 说明 |
-|------|-----------|------|
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
 | `player_id` | string | UUID v4 |
 | `password` | string | 演示明文；生产须哈希 |
 
-```json
-{ "player_id": "550e8400-...", "password": "123" }
-```
+#### `TokenRecord`
 
-#### `mc:token:{token}`
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `player_id` | string | 32 位 hex |
 
-| 属性 | 说明 |
-|------|------|
-| Value | `player_id`（32 位 hex） |
-| 读 | HTTP `Authorization: Bearer`、WS `?token=` |
-| 删 | `POST /api/v1/logout` |
+读：HTTP `Authorization: Bearer`、WS `?token=`；删：`POST /api/v1/logout`。
 
-#### `mc:player:{playerId}`（`protocol.Character`）
+#### `CharacterRecord`
 
-| 字段 | JSON 类型 | 必填 | 说明 |
-|------|-----------|------|------|
+| 字段 | proto 类型 | 必填 | 说明 |
+|------|------------|------|------|
 | `player_id` | string | 是 | 与 Key 后缀一致 |
 | `nickname` | string | 是 | 展示名，≤12 字 |
 | `avatar` | string | 是 | 如 `avatar1`…`avatar5` |
-| `is_bot` | boolean | 否 | bot 不写此 Key |
+| `is_bot` | bool | 否 | bot 不写此 Key |
 
 | 事件 | Redis 变化 |
 |------|------------|
-| 首次登录 | `SET account`；`SETEX token` |
-| 建角 | `SET player` |
+| 首次登录 | `SET account`（pb）；`SETEX token`（pb） |
+| 建角 | `SET player`（pb） |
 | 登出 | `DEL token`（account / player 保留） |
 
 ## 2. WS 建连时序
@@ -116,11 +112,17 @@ sequenceDiagram
 
 ### 存储设计（网关路由）
 
-实现：[`hub.go`](../../app/gateway-api/internal/ws/hub.go)、[`push.go`](../../pkg/push/push.go)
+实现：[`hub.go`](../../app/gateway-api/internal/ws/hub.go)、[`push.go`](../../pkg/push/push.go) · Proto：[`storage.proto`](../../rpc/proto/storage.proto)
 
-| Key | Redis 类型 | Value | TTL |
-|-----|------------|-------|-----|
-| `mc:player:gw:{playerId}` | String | `GatewayID`（如 `gw-1`） | 120s |
+| Key | Redis 类型 | Protobuf 消息 | TTL |
+|-----|------------|---------------|-----|
+| `mc:player:gw:{playerId}` | String | `PlayerGWRecord` | 120s |
+
+#### `PlayerGWRecord`
+
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `gateway_id` | string | 如 `gw-1`，对应 gateway yaml `GatewayID` |
 
 | 操作 | 场景 |
 |------|------|
@@ -128,7 +130,7 @@ sequenceDiagram
 | 续期 | 心跳、任意入站业务消息 |
 | `DEL` | WS 断开、HTTP 登出 |
 
-下行推送经 Pub/Sub：`mc:push`（兜底广播）、`mc:push:gw:{GatewayID}`（定向）。消息体为 `push.Message` JSON，详见 [api.md#存储设计](../api.md#存储设计)。
+下行推送经 Pub/Sub：`mc:push`（兜底广播）、`mc:push:gw:{GatewayID}`（定向）。消息体为 protobuf `PushMessage`，详见 [api.md#存储设计](../api.md#存储设计)。
 
 ## 3. 匹配入队时序
 

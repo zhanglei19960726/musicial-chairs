@@ -26,34 +26,31 @@
 
 `wait`（ZSet）为排队人数权威源；`queue`（List）为 FIFO 取人。玩家进房间大厅后从 `wait` 移除，补 bot 依赖 `lobby:*`。
 
+Value 编码（除 ZSet member/score）：**protobuf**，见 [`storage.proto`](../../rpc/proto/storage.proto)，读写 [`redisstore`](../../pkg/redisstore/store.go)。
+
 ### Key 一览
 
-| Key | Redis 类型 | Member / Element | Score / 顺序 | TTL |
-|-----|------------|------------------|--------------|-----|
-| `mc:match:queue` | **List** | `PlayerInfo` JSON | FIFO（`LPUSH`/`RPOP`） | 无 |
-| `mc:match:wait` | **ZSet** | `player_id`（string） | `int64` Unix 秒 | 无 |
-| `mc:match:form_lock` | **String** | 随机 lock token（string） | — | NX EX ≈10s |
-| `mc:match:lobby:room` | **String** | `room_id`（UUID string） | — | 7200s |
-| `mc:match:lobby:since` | **String** | Unix 秒（`int64` 十进制文本） | — | 7200s |
-| `mc:match:lobby:bot:next` | **String** | 下次可加 bot 的 Unix 秒 | — | 7200s |
+| Key | Redis 类型 | Protobuf / 内容 | Score / 顺序 | TTL |
+|-----|------------|-----------------|--------------|-----|
+| `mc:match:queue` | **List** | 元素 = `PlayerInfoRecord` | FIFO（`LPUSH`/`RPOP`） | 无 |
+| `mc:match:wait` | **ZSet** | member = `player_id`（string） | score = `int64` Unix 秒 | 无 |
+| `mc:match:form_lock` | **String** | `FormLockRecord` | — | NX EX ≈10s |
+| `mc:match:lobby:room` | **String** | `LobbyRoomRecord` | — | 7200s |
+| `mc:match:lobby:since` | **String** | `LobbySinceRecord` | — | 7200s |
+| `mc:match:lobby:bot:next` | **String** | `LobbyBotNextRecord` | — | 7200s |
 
-### `mc:match:queue`
+### `mc:match:queue` → `PlayerInfoRecord`
 
-| 属性 | 说明 |
-|------|------|
-| **Redis 类型** | List |
-| **元素类型** | 每条一个 JSON 对象 `protocol.PlayerInfo` |
-
-| 字段 | JSON 类型 | 说明 |
-|------|-----------|------|
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
 | `player_id` | string | UUID |
 | `nickname` | string | |
 | `avatar` | string | |
-| `is_bot` | boolean | 队列中恒为 `false` |
+| `is_bot` | bool | 队列中恒为 `false` |
 
 | 命令 | 场景 |
 |------|------|
-| `LPUSH` | `START_MATCH` 入队 |
+| `LPUSH` | `START_MATCH` 入队（pb bytes） |
 | `RPOP` | `TryFormRoom` 取人 |
 | `LREM` | `CANCEL_MATCH`、离线断连取消 |
 | `RPUSH` | 凑房失败回队 |
@@ -63,7 +60,7 @@
 | 属性 | 说明 |
 |------|------|
 | **Redis 类型** | Sorted Set |
-| **member** | `player_id`（`string`） |
+| **member** | `player_id`（`string`，非 pb） |
 | **score** | `int64`，入队 Unix 时间戳 |
 
 | 命令 | 场景 |
@@ -72,32 +69,30 @@
 | `ZREM` | 出队、取消、已在房间时 reconcile |
 | `ZCARD` | → `MATCH_UPDATE.current` |
 
-### `mc:match:form_lock`
+### `mc:match:form_lock` → `FormLockRecord`
 
-| 属性 | 说明 |
-|------|------|
-| **Redis 类型** | String |
-| **Value** | 随机 UUID（`string`） |
-| **TTL** | `SET key token NX EX 10` |
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `token` | string | 随机 UUID |
 
-多 match 实例互斥执行 `TryFormRoom`；释放时校验 value 再 `DEL`。
+`SET key NX EX 10`；释放时反序列化校验 `token` 再 `DEL`。
 
 ### `mc:match:lobby:*`
 
-| Key | Value 类型 | 说明 |
-|-----|------------|------|
-| `lobby:room` | `room_id`（string） | 当前共享大厅；`CreateLobby` 写入，满员 / 销毁时删除 |
-| `lobby:since` | `int64` 十进制字符串 | 与 `bot_fill_after_sec`（`int`）比较 |
-| `lobby:bot:next` | `int64` 十进制字符串 | 下次允许 `FillBots` 的时刻；每加 1 bot 设为 `now + bot_join_interval_sec` |
+| Key | Protobuf | 字段 | 说明 |
+|-----|----------|------|------|
+| `lobby:room` | `LobbyRoomRecord` | `room_id` string | 当前共享大厅 |
+| `lobby:since` | `LobbySinceRecord` | `since_unix` int64 | 与 `bot_fill_after_sec` 比较 |
+| `lobby:bot:next` | `LobbyBotNextRecord` | `next_unix` int64 | 下次允许 `FillBots`；每加 1 bot 设为 `now + bot_join_interval_sec` |
 
 ### 生命周期
 
 | 事件 | Redis 变化 |
 |------|------------|
-| `START_MATCH` | `LPUSH queue` + `ZADD wait` |
+| `START_MATCH` | `LPUSH queue`（pb）+ `ZADD wait` |
 | `CANCEL_MATCH` / WS 断开 | `LREM` + `ZREM wait` |
-| `CreateLobby` | `SET lobby:room`、`lobby:since`；玩家离 `wait` |
-| `FillBots` 未满 | 更新 `bot:next` |
+| `CreateLobby` | `SET lobby:room` / `lobby:since`（pb）；玩家离 `wait` |
+| `FillBots` 未满 | 更新 `bot:next`（pb） |
 | 满员 / 开局 | `DEL lobby:*` |
 
 ## 玩家侧状态

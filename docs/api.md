@@ -188,16 +188,20 @@ login → (可选) character → WS 建连 → START_MATCH
 
 ## 存储设计
 
-网关与推送相关 Redis 数据；用户域见 [sequences.md#存储设计用户域](design/sequences.md#存储设计用户域)，排行榜读写在 [room.md#存储设计](design/room.md#存储设计)。
+网关与推送相关 Redis 数据为 **protobuf**；用户域见 [sequences.md#存储设计用户域](design/sequences.md#存储设计用户域)，排行榜见 [room.md#存储设计](design/room.md#存储设计)。
 
+定义：[`storage.proto`](../rpc/proto/storage.proto) · 封装：[`redisstore`](../pkg/redisstore/store.go)  
 实现：[`hub.go`](../app/gateway-api/internal/ws/hub.go)、[`push.go`](../pkg/push/push.go)
 
-### `mc:player:gw:{playerId}`
+### `mc:player:gw:{playerId}` → `PlayerGWRecord`
+
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `gateway_id` | string | 如 `gw-1`，对应 gateway yaml |
 
 | 属性 | 说明 |
 |------|------|
-| **Redis 类型** | String |
-| **Value** | `GatewayID`（如 `gw-1`），对应 gateway yaml |
+| **Redis 类型** | String（pb bytes） |
 | **TTL** | 120 秒；心跳 / 任意入站消息续期 |
 
 | 操作 | 场景 |
@@ -213,31 +217,33 @@ login → (可选) character → WS 建连 → START_MATCH
 | `mc:push` | Pub/Sub | 否 | 未命中 `player:gw` 时的兜底广播 |
 | `mc:push:gw:{GatewayID}` | Pub/Sub | 否 | 定向到指定 gateway 实例 |
 
-#### 消息体 `push.Message`（JSON）
+#### 消息体 `PushMessage`（protobuf）
 
-| 字段 | JSON 类型 | 说明 |
-|------|-----------|------|
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
 | `player_id` | string | 目标玩家 |
 | `gateway` | string | 可选；非空时仅该 GW 投递 |
-| `envelope` | object | `protocol.Envelope` |
+| `envelope` | `StorageEnvelope` | 见下 |
 
-#### `envelope`（`protocol.Envelope`）
+#### `StorageEnvelope`
 
-| 字段 | JSON 类型 | 说明 |
-|------|-----------|------|
-| `cmd` | number（`int32`） | CMD 命令字 |
-| `seq` | number（`int64`） | 序号 |
-| `code` | number（`int32`） | 0=成功 |
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `cmd` | int32 | CMD 命令字 |
+| `seq` | int64 | 序号 |
+| `code` | int32 | 0=成功 |
 | `msg` | string | |
-| `data` | object / string | 业务载荷 |
+| `data` | bytes | 业务载荷（多为 JSON bytes，与 WS 信封 `data` 一致） |
 
-### `GET /api/v1/leaderboard`
+gateway 订阅后反序列化 `PushMessage`，再把 envelope 转成 JSON `protocol.Envelope` 下发客户端。
 
-| 命令 | 说明 |
-|------|------|
-| `ZREVRANGE mc:rank:{type} ... WITHSCORES` | Top N |
+### `GET /api/v1/leaderboard`（HTTP 响应仍为 JSON）
+
+| Redis 操作 | 说明 |
+|------------|------|
+| `ZREVRANGE mc:rank:{type} ... WITHSCORES` | Top N（member/score 非 pb） |
 | `ZREVRANK` / `ZSCORE` | 当前玩家名次与分数 |
-| `GET mc:player:{id}` | 补全昵称、头像 |
+| `GET mc:player:{id}` | 反序列化 `CharacterRecord` 补全昵称、头像 |
 
 #### 响应 `rank.Board`（JSON）
 

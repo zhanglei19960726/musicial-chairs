@@ -64,7 +64,7 @@ flowchart LR
 - 各 RPC 形态统一：`Dispatch` / `DispatchJSON` → `internal/cmd.Dispatcher` → `logic`，与 config-center 的 CMD 协议风格一致。
 - 局内抢凳不走 etcd 负载均衡，而是走**房间亲和**：gateway 读 Redis `mc:room:node:{roomId}` 直连持有房间的 game 实例。详见 [discovery.md](discovery.md)。
 - 匹配与房间的状态转换、时序图见 [design.md](design.md)（[sequences](design/sequences.md) · [match](design/match.md) · [room](design/room.md)）。
-- Redis 存储总览见 [design.md#存储总览](design.md#存储总览)；各模块细节见对应文档「存储设计」章节。
+- Redis 存储为 protobuf（[`storage.proto`](../rpc/proto/storage.proto)），总览见 [design.md#存储总览](design.md#存储总览)。
 
 ## 包路径
 

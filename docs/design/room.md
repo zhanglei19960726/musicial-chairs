@@ -8,8 +8,8 @@
 
 | 功能 | Redis / 内存 | 热更新配置 |
 |------|--------------|------------|
-| 房间亲和 | `mc:room:node:{roomId}` = AdvertiseAddr | 服务 yaml `AdvertiseAddr` / `NodeID` |
-| 玩家所在房 | `mc:player:room:{playerId}` | — |
+| 房间亲和 | `mc:room:node:{roomId}` → `RoomNodeRecord` | 服务 yaml `AdvertiseAddr` / `NodeID` |
+| 玩家所在房 | `mc:player:room:{playerId}` → `PlayerRoomRecord` | — |
 | 大厅指针 | `mc:match:lobby:*` | `bot_fill_*`（match 侧） |
 | phase / stools / alive | **仅内存** | `round_countdown_sec`、`grab_window_sec` |
 | bot 抢凳延迟 | 内存定时投递 inbox | `bot_grab_delay_ms` |
@@ -19,21 +19,30 @@
 
 权威对局状态在 **game 进程内存**；Redis 记录房间所在节点、玩家所在房间 ID 与排行榜。
 
+Value 编码（String Key）：**protobuf**，见 [`storage.proto`](../../rpc/proto/storage.proto)。
+
 ### Redis Key 一览
 
-| Key | Redis 类型 | Value 类型 | TTL | 写入方 |
-|-----|------------|------------|-----|--------|
-| `mc:room:node:{roomId}` | String | `AdvertiseAddr`（`string`，host:port） | 7200s | game bindRoom |
-| `mc:room:node:{roomId}:id` | String | `NodeID`（`string`） | 7200s | game bindRoom |
-| `mc:player:room:{playerId}` | String | `room_id`（UUID `string`） | 7200s | game bindRoom（仅真人） |
+| Key | Redis 类型 | Protobuf 消息 | TTL | 写入方 |
+|-----|------------|---------------|-----|--------|
+| `mc:room:node:{roomId}` | String | `RoomNodeRecord` | 7200s | game bindRoom |
+| `mc:player:room:{playerId}` | String | `PlayerRoomRecord` | 7200s | game bindRoom（仅真人） |
 
-`roomId`、`playerId` 均为 UUID 字符串。bot **不**写 `mc:player:room:*`。
+#### `RoomNodeRecord`
 
-#### `mc:room:node:{roomId}`
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `advertise_addr` | string | game 节点可拨号地址，如 `127.0.0.1:9003` |
+| `node_id` | string | 逻辑节点名，如 `game-1`（排查用） |
 
-gateway 抢凳等请求按此地址直连持房 game 实例（见 [discovery.md](../discovery.md)）。
+gateway 抢凳等请求读 `advertise_addr` 直连持房实例（见 [discovery.md](../discovery.md)）。  
+（旧版独立 Key `mc:room:node:{id}:id` 已合并进本消息，不再使用。）
 
-#### `mc:player:room:{playerId}`
+#### `PlayerRoomRecord`
+
+| 字段 | proto 类型 | 说明 |
+|------|------------|------|
+| `room_id` | string | 当前所在房间 UUID |
 
 | 规则 | 说明 |
 |------|------|
@@ -42,9 +51,11 @@ gateway 抢凳等请求按此地址直连持房 game 实例（见 [discovery.md]
 | 读 | `GRAB_STOOL`、`LEAVE_ROOM` 可省略 `room_id` 时从此 Key 回填 |
 | 删 | `LEAVE_ROOM`、终局 teardown、登出 |
 
+bot **不**写 `mc:player:room:*`。
+
 ### 内存状态（不落 Redis）
 
-实现类型见 `app/game-rpc/internal/room/room.go`。
+实现类型见 `app/game-rpc/internal/room/room.go`。WS/HTTP 推送载荷仍为 JSON（`pkg/protocol`）。
 
 | 字段 | Go 类型 | 说明 |
 |------|---------|------|
@@ -63,20 +74,20 @@ gateway 抢凳等请求按此地址直连持房 game 实例（见 [discovery.md]
 
 | 字段 | Go 类型 | 说明 |
 |------|---------|------|
-| `Info` | `protocol.PlayerInfo` | 见下表 |
+| `Info` | `protocol.PlayerInfo` | 与 `PlayerInfoRecord` 字段同构 |
 | `Seated` | `string` | 当前入座 stool_id，空串表示未入座 |
 | `Alive` | `bool` | 是否存活 |
 
-#### `protocol.PlayerInfo`
+#### `protocol.PlayerInfo` / `PlayerInfoRecord`
 
-| 字段 | JSON 类型 | 说明 |
-|------|-----------|------|
+| 字段 | 类型 | 说明 |
+|------|------|------|
 | `player_id` | string | |
 | `nickname` | string | |
 | `avatar` | string | |
-| `is_bot` | boolean | |
+| `is_bot` | bool | |
 
-#### `protocol.RoomUpdateData`（大厅推送）
+#### `protocol.RoomUpdateData`（大厅推送，JSON）
 
 | 字段 | JSON 类型 | 说明 |
 |------|-----------|------|
@@ -94,16 +105,16 @@ gateway 抢凳等请求按此地址直连持房 game 实例（见 [discovery.md]
 | `mc:rank:grabs` | **ZSet** | `player_id`（string） | `int64` 抢凳次数 | 真人成功占座 +1 |
 | `mc:rank:wins` | **ZSet** | `player_id`（string） | `int64` 胜场数 | `GAME_OVER` 胜者 +1 |
 
-bot 不计入；无 TTL。读榜 HTTP `GET /api/v1/leaderboard`，`ZREVRANGE` + 回查 `mc:player:{id}` 补昵称头像。响应类型 `rank.Board` / `rank.Entry` 见 [api.md#存储设计](../api.md#存储设计)。
+bot 不计入；无 TTL。读榜 HTTP `GET /api/v1/leaderboard`：`ZREVRANGE` + 回查 `mc:player:{id}`（`CharacterRecord` pb）补昵称头像。API 响应仍为 JSON，见 [api.md#存储设计](../api.md#存储设计)。
 
 ### 生命周期
 
 | 事件 | Redis / 内存 |
 |------|----------------|
-| `CreateLobby` / `CreateAndStart` | `SETEX room:node*`、`player:room`；内存新建 Room |
+| `CreateLobby` / `CreateAndStart` | `SETEX room:node`、`player:room`（pb）；内存新建 Room |
 | 抢凳成功（真人） | 内存更新；`ZINCRBY mc:rank:grabs` |
 | `GAME_OVER` | 内存 `finished`；≈2s 后 `DEL` 亲和 Key |
-| `LEAVE` 致销毁 | `DEL room:node*`、`player:room`、相关 `lobby:*` |
+| `LEAVE` 致销毁 | `DEL room:node`、`player:room`、相关 `lobby:*` |
 
 ## Phase
 

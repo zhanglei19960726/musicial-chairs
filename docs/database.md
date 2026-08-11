@@ -1,7 +1,27 @@
 # 数据设计（索引）
 
-> 存储设计已并入各模块设计文档，不再单独维护 `design/database/*` 子文档。  
+> 存储设计已并入各模块设计文档。  
+> Redis Value 使用 **protobuf**（[`rpc/proto/storage.proto`](../rpc/proto/storage.proto)），读写封装 [`pkg/redisstore`](../pkg/redisstore/store.go)。  
 > 总览：**[design.md#存储总览](design.md#存储总览)**
+
+## Key → Protobuf 速查
+
+| Key | Protobuf 消息 |
+|-----|---------------|
+| `mc:account:{username}` | `AccountRecord` |
+| `mc:token:{token}` | `TokenRecord` |
+| `mc:player:{playerId}` | `CharacterRecord` |
+| `mc:match:queue`（元素） | `PlayerInfoRecord` |
+| `mc:match:wait` | ZSet：member=`player_id`，score=`int64`（非 pb） |
+| `mc:match:form_lock` | `FormLockRecord` |
+| `mc:match:lobby:room` | `LobbyRoomRecord` |
+| `mc:match:lobby:since` | `LobbySinceRecord` |
+| `mc:match:lobby:bot:next` | `LobbyBotNextRecord` |
+| `mc:room:node:{roomId}` | `RoomNodeRecord` |
+| `mc:player:room:{playerId}` | `PlayerRoomRecord` |
+| `mc:player:gw:{playerId}` | `PlayerGWRecord` |
+| `mc:push` / `mc:push:gw:*` | `PushMessage` |
+| `mc:rank:grabs` / `wins` | ZSet：member=`player_id`，score=`int64`（非 pb） |
 
 ## 按模块查找
 

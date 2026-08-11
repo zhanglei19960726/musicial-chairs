@@ -6,7 +6,7 @@
 
 ## 文档索引
 
-各模块设计文档均包含**行为设计**与**存储设计**（Redis 类型、JSON 字段、内存结构）：
+各模块设计文档均包含**行为设计**与**存储设计**（Redis 类型、**protobuf 消息**、内存结构）：
 
 | 文档 | 内容 | 存储设计 |
 |------|------|----------|
@@ -34,6 +34,26 @@ Protobuf 定义：[`rpc/proto/storage.proto`](../rpc/proto/storage.proto)（读�
 | **Pub/Sub** | 下行推送（不持久化） | `PushMessage` protobuf |
 
 HTTP/WS 业务协议仍为 JSON（[`pkg/protocol`](../pkg/protocol/protocol.go)）；仅 **Redis 持久化**使用 protobuf。
+
+### Key → Protobuf
+
+| Key | 消息 |
+|-----|------|
+| `mc:account:*` | `AccountRecord` |
+| `mc:token:*` | `TokenRecord` |
+| `mc:player:*` | `CharacterRecord` |
+| `mc:match:queue` 元素 | `PlayerInfoRecord` |
+| `mc:match:form_lock` | `FormLockRecord` |
+| `mc:match:lobby:room` | `LobbyRoomRecord` |
+| `mc:match:lobby:since` | `LobbySinceRecord` |
+| `mc:match:lobby:bot:next` | `LobbyBotNextRecord` |
+| `mc:room:node:*` | `RoomNodeRecord` |
+| `mc:player:room:*` | `PlayerRoomRecord` |
+| `mc:player:gw:*` | `PlayerGWRecord` |
+| Pub/Sub `mc:push*` | `PushMessage` |
+| `mc:match:wait` / `mc:rank:*` | ZSet（member/score，非 pb） |
+
+完整字段见 [database.md](database.md)。
 
 ### 功能 → Key → 配置
 

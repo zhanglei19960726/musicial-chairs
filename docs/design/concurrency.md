@@ -8,18 +8,19 @@
 
 | 层级 | 方案 | 存储 |
 |------|------|------|
-| 跨实例 | 房间亲和 | `mc:room:node:{roomId}` = `AdvertiseAddr`（String） |
+| 跨实例 | 房间亲和 | `mc:room:node:{roomId}` → `RoomNodeRecord`（pb） |
 | 单房间 | Actor `inbox` 串行 | 内存 stools / phase / alive |
 | 定时器 | 只投 inbox，禁止直接改 stools | — |
-| 匹配 | `SET NX` 短锁 + List/ZSet | `mc:match:form_lock`（String，EX 10s） |
+| 匹配 | `SET NX` 短锁 + List/ZSet | `mc:match:form_lock` → `FormLockRecord`（pb，EX 10s） |
 
 ## 存储设计
 
-| Key | Redis 类型 | Value | 读写方 |
-|-----|------------|-------|--------|
-| `mc:room:node:{roomId}` | String | `AdvertiseAddr`（host:port） | game 写；gateway 抢凳读 |
-| `mc:room:node:{roomId}:id` | String | `NodeID`（如 `game-1`） | 运维排查 |
-| `mc:match:form_lock` | String | 随机 token | match 凑房互斥 |
+Value 为 protobuf，见 [`storage.proto`](../../rpc/proto/storage.proto)。
+
+| Key | Redis 类型 | Protobuf | 读写方 |
+|-----|------------|----------|--------|
+| `mc:room:node:{roomId}` | String | `RoomNodeRecord`（`advertise_addr` + `node_id`） | game 写；gateway 抢凳读 `advertise_addr` |
+| `mc:match:form_lock` | String | `FormLockRecord`（`token`） | match 凑房互斥，EX ≈10s |
 
 房间内存结构与 phase 见 [room.md#存储设计](room.md#存储设计)；匹配队列见 [match.md#存储设计](match.md#存储设计)。
 
@@ -35,7 +36,7 @@
 | 项 | 位置 | 说明 |
 |----|------|------|
 | `AdvertiseAddr` | `app/game-rpc/etc/game.yaml` | 必须是对端可拨号地址，勿写 `0.0.0.0` |
-| `NodeID` | 同上 | 写入 `mc:room:node:{id}:id`，便于排查 |
+| `NodeID` | 同上 | 写入 `RoomNodeRecord.node_id`，便于排查 |
 | `DataRedis` | 各服务 yaml | 亲和与推送依赖同一 Redis |
 | `GatewayID` | gateway yaml | 决定 `mc:push:gw:{id}` 订阅 |
 

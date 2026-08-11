@@ -1,0 +1,61 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "user-rpc",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/app/user-rpc",
+      "cwd": "${workspaceFolder}",
+      "args": ["-f", "app/user-rpc/etc/user.yaml"]
+    },
+    {
+      "name": "match-rpc",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/app/match-rpc",
+      "cwd": "${workspaceFolder}",
+      "args": ["-f", "app/match-rpc/etc/match.yaml"]
+    },
+    {
+      "name": "game-rpc",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/app/game-rpc",
+      "cwd": "${workspaceFolder}",
+      "args": ["-f", "app/game-rpc/etc/game.yaml"]
+    },
+    {
+      "name": "gateway-api",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/app/gateway-api",
+      "cwd": "${workspaceFolder}",
+      "args": ["-f", "app/gateway-api/etc/gateway.yaml"]
+    },
+    {
+      "name": "打开 H5",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "open http://127.0.0.1:8890"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "musical-chairs (全栈调试)",
+      "configurations": ["user-rpc", "match-rpc", "game-rpc", "gateway-api"],
+      "preLaunchTask": "dev:prepare",
+      "stopAll": true
+    },
+    {
+      "name": "musical-chairs (全栈+浏览器)",
+      "configurations": ["user-rpc", "match-rpc", "game-rpc", "gateway-api", "打开 H5"],
+      "preLaunchTask": "dev:prepare",
+      "stopAll": true
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+Name: game.rpc
+ListenOn: 0.0.0.0:9003
+Mode: dev
+Timeout: 5000
+NodeID: game-1
+AdvertiseAddr: 127.0.0.1:9003
+ConfigDir: configs/deploy
+
+Etcd:
+  Hosts:
+    - 127.0.0.1:2379
+  Key: game.rpc
+
+DataRedis:
+  Host: 127.0.0.1:6379
+  Type: node

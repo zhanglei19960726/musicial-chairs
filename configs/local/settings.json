@@ -1,0 +1,93 @@
+{
+  "version": "1",
+  "description": "抢凳子本地运营环境（IDE / 脚本统一引用）",
+  "env": "local",
+  "docker": {
+    "composeFile": "deploy/docker-compose.yaml",
+    "upCommand": "docker compose -f deploy/docker-compose.yaml up -d",
+    "downCommand": "docker compose -f deploy/docker-compose.yaml down",
+    "services": {
+      "etcd": {
+        "containerName": "mc-etcd",
+        "host": "127.0.0.1",
+        "port": 2379,
+        "healthcheck": "docker exec mc-etcd etcdctl endpoint health"
+      },
+      "redis": {
+        "containerName": "mc-redis",
+        "host": "127.0.0.1",
+        "port": 6379,
+        "healthcheck": "docker exec mc-redis redis-cli ping"
+      }
+    }
+  },
+  "services": {
+    "gateway-api": {
+      "type": "go",
+      "package": "app/gateway-api",
+      "entry": "app/gateway-api/gateway.go",
+      "configFile": "app/gateway-api/etc/gateway.yaml",
+      "listen": "0.0.0.0:8890",
+      "url": "http://127.0.0.1:8890",
+      "dependsOn": ["docker.etcd", "docker.redis", "user-rpc", "match-rpc", "game-rpc"]
+    },
+    "user-rpc": {
+      "type": "go",
+      "package": "app/user-rpc",
+      "entry": "app/user-rpc/user.go",
+      "configFile": "app/user-rpc/etc/user.yaml",
+      "listen": "0.0.0.0:9001",
+      "dependsOn": ["docker.etcd", "docker.redis"]
+    },
+    "match-rpc": {
+      "type": "go",
+      "package": "app/match-rpc",
+      "entry": "app/match-rpc/match.go",
+      "configFile": "app/match-rpc/etc/match.yaml",
+      "listen": "0.0.0.0:9002",
+      "configDir": "configs/deploy",
+      "dependsOn": ["docker.etcd", "docker.redis", "game-rpc"]
+    },
+    "game-rpc": {
+      "type": "go",
+      "package": "app/game-rpc",
+      "entry": "app/game-rpc/game.go",
+      "configFile": "app/game-rpc/etc/game.yaml",
+      "listen": "0.0.0.0:9003",
+      "advertiseAddr": "127.0.0.1:9003",
+      "configDir": "configs/deploy",
+      "dependsOn": ["docker.etcd", "docker.redis"]
+    },
+    "web": {
+      "type": "static",
+      "directory": "web",
+      "url": "http://127.0.0.1:8890",
+      "dependsOn": ["gateway-api"]
+    }
+  },
+  "gameTable": {
+    "room_size": 4,
+    "round_countdown_sec": 3,
+    "grab_window_sec": 8,
+    "match_timeout_sec": 120,
+    "fill_bots": true,
+    "bot_fill_after_sec": 15,
+    "bot_join_interval_sec": 3,
+    "bot_grab_delay_ms": 1200
+  },
+  "deploy": {
+    "configDir": "configs/deploy",
+    "gameYaml": "configs/deploy/game.yaml",
+    "gameTableJson": "configs/local/game-table.json"
+  },
+  "ide": {
+    "vscode": {
+      "runTask": "dev:full-stack",
+      "prepareTask": "dev:prepare",
+      "stopTask": "dev:stop",
+      "debugCompound": "musical-chairs (全栈调试)",
+      "openH5Task": "dev:open-h5",
+      "syncConfigTask": "dev:sync-game-config"
+    }
+  }
+}

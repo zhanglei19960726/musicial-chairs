@@ -1,0 +1,89 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev:sync-game-config",
+      "type": "shell",
+      "command": "./scripts/sync-game-config.sh",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "group": "mc" }
+    },
+    {
+      "label": "dev:docker-deps",
+      "type": "shell",
+      "command": "docker compose -f deploy/docker-compose.yaml up -d && docker exec mc-etcd etcdctl endpoint health && docker exec mc-redis redis-cli ping",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "group": "mc" }
+    },
+    {
+      "label": "dev:prepare",
+      "dependsOn": ["dev:sync-game-config", "dev:docker-deps"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "dev:services",
+      "dependsOn": ["dev:prepare"],
+      "dependsOrder": "sequence",
+      "type": "shell",
+      "command": "./scripts/run-all.sh",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "musical-chairs",
+        "pattern": { "regexp": "." },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "starting user",
+          "endsPattern": "open http://localhost:8890"
+        }
+      },
+      "presentation": { "reveal": "always", "panel": "dedicated", "group": "mc" }
+    },
+    {
+      "label": "dev:full-stack",
+      "dependsOn": ["dev:services"],
+      "dependsOrder": "sequence",
+      "type": "shell",
+      "command": "open http://127.0.0.1:8890",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "group": "mc" }
+    },
+    {
+      "label": "dev:open-h5",
+      "type": "shell",
+      "command": "open http://127.0.0.1:8890",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent", "panel": "shared", "group": "mc" }
+    },
+    {
+      "label": "dev:stop",
+      "type": "shell",
+      "command": "if [ -d .run ]; then kill $(cat .run/*.pid 2>/dev/null) 2>/dev/null || true; fi; for p in 8890 9001 9002 9003; do lsof -tiTCP:$p -sTCP:LISTEN | xargs kill 2>/dev/null || true; done; echo stopped",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "group": "mc" }
+    },
+    {
+      "label": "dev:logs",
+      "type": "shell",
+      "command": "tail -f .run/*.log",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated", "group": "mc" }
+    },
+    {
+      "label": "dev:redis-flush",
+      "type": "shell",
+      "command": "docker exec mc-redis redis-cli FLUSHDB",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "shared", "group": "mc" }
+    }
+  ]
+}

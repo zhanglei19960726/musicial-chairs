@@ -1,0 +1,46 @@
+Name: gateway-api
+Host: 0.0.0.0
+Port: 8890
+Mode: dev
+Timeout: 5000
+GatewayID: gw-1
+WebDir: web
+
+DataRedis:
+  Host: 127.0.0.1:6379
+  Type: node
+
+UserRpc:
+  Etcd:
+    Hosts:
+      - 127.0.0.1:2379
+    Key: user.rpc
+  NonBlock: true
+  Timeout: 5000
+
+MatchRpc:
+  Etcd:
+    Hosts:
+      - 127.0.0.1:2379
+    Key: match.rpc
+  NonBlock: true
+  Timeout: 5000
+
+GameRpc:
+  Etcd:
+    Hosts:
+      - 127.0.0.1:2379
+    Key: game.rpc
+  NonBlock: true
+  Timeout: 5000
+
+CmdRoutes:
+  - Min: 20001
+    Max: 20099
+    Service: user
+  - Min: 20101
+    Max: 20199
+    Service: match
+  - Min: 20201
+    Max: 20299
+    Service: game

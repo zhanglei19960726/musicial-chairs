@@ -1,0 +1,69 @@
+syntax = "v1"
+
+info (
+	title:   "musical-chairs-gateway"
+	desc:    "抢凳子游戏网关"
+	author:  "musical-chairs"
+	version: "v1"
+)
+
+type LoginReq {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type LoginData {
+	Token        string `json:"token"`
+	PlayerId     string `json:"player_id"`
+	HasCharacter bool   `json:"has_character"`
+	Nickname     string `json:"nickname,optional"`
+	Avatar       string `json:"avatar,optional"`
+}
+
+type CmdEnvelope {
+	Cmd  int32  `json:"cmd"`
+	Seq  int64  `json:"seq,optional"`
+	Code int32  `json:"code,optional"`
+	Msg  string `json:"msg,optional"`
+	Data string `json:"data,optional"`
+}
+
+type CreateCharReq {
+	Nickname string `json:"nickname"`
+	Avatar   string `json:"avatar,optional"`
+}
+
+type Character {
+	PlayerId string `json:"player_id"`
+	Nickname string `json:"nickname"`
+	Avatar   string `json:"avatar"`
+}
+
+type ApiResp {
+	Cmd  int32       `json:"cmd,optional"`
+	Seq  int64       `json:"seq,optional"`
+	Code int32       `json:"code"`
+	Msg  string      `json:"msg"`
+	Data interface{} `json:"data,optional"`
+}
+
+@server (
+	prefix: /api/v1
+)
+service gateway-api {
+	@handler LoginHandler
+	post /login (LoginReq) returns (ApiResp)
+
+	@handler LogoutHandler
+	post /logout returns (ApiResp)
+
+	@handler CreateCharacterHandler
+	post /character (CreateCharReq) returns (ApiResp)
+
+	@handler DispatchHandler
+	post /dispatch (CmdEnvelope) returns (ApiResp)
+
+	@handler HealthHandler
+	get /healthz returns (ApiResp)
+}
+

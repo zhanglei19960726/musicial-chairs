@@ -1,0 +1,22 @@
+Name: match.rpc
+ListenOn: 0.0.0.0:9002
+Mode: dev
+Timeout: 5000
+ConfigDir: configs/deploy
+
+Etcd:
+  Hosts:
+    - 127.0.0.1:2379
+  Key: match.rpc
+
+DataRedis:
+  Host: 127.0.0.1:6379
+  Type: node
+
+GameRpc:
+  Etcd:
+    Hosts:
+      - 127.0.0.1:2379
+    Key: game.rpc
+  NonBlock: true
+  Timeout: 5000

@@ -1,0 +1,96 @@
+{
+  "go.goroot": "/usr/local/go",
+  "go.gopath": "/Users/nanqiu/go",
+  "go.toolsGopath": "/Users/nanqiu/go",
+  "go.useLanguageServer": true,
+  "go.alternateTools": {
+    "gopls": "/Users/nanqiu/go/bin/gopls"
+  },
+  "go.toolsManagement.autoUpdate": true,
+  "gopls": {
+    "build.directoryFilters": [
+      "-web",
+      "-deploy",
+      "-.run"
+    ],
+    "ui.navigation.importShortcut": "Definition",
+    "deepCompletion": true,
+    "semanticTokens": true
+  },
+  "terminal.integrated.env.osx": {
+    "PATH": "/Users/nanqiu/go/bin:/usr/local/go/bin:${env:PATH}",
+    "GOROOT": "/usr/local/go",
+    "GOPATH": "/Users/nanqiu/go"
+  },
+  "files.watcherExclude": {
+    "**/.run/**": true
+  },
+  "search.exclude": {
+    "**/.run": true
+  },
+  "redis.connections": [
+    {
+      "name": "musical-chairs Redis (Docker)",
+      "host": "127.0.0.1",
+      "port": 6379,
+      "db": 0
+    }
+  ],
+  "terminal.integrated.profiles.osx": {
+    "docker:deps": {
+      "overrideName": true,
+      "icon": "package",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && docker compose -f deploy/docker-compose.yaml up -d && echo 'etcd:' && docker exec mc-etcd etcdctl endpoint health && echo 'redis:' && docker exec mc-redis redis-cli ping && exec zsh"
+      ]
+    },
+    "user-rpc": {
+      "overrideName": true,
+      "icon": "account",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && go run ./app/user-rpc -f app/user-rpc/etc/user.yaml"
+      ]
+    },
+    "match-rpc": {
+      "overrideName": true,
+      "icon": "git-merge",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && go run ./app/match-rpc -f app/match-rpc/etc/match.yaml"
+      ]
+    },
+    "game-rpc": {
+      "overrideName": true,
+      "icon": "game",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && go run ./app/game-rpc -f app/game-rpc/etc/game.yaml"
+      ]
+    },
+    "gateway-api": {
+      "overrideName": true,
+      "icon": "globe",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && go run ./app/gateway-api -f app/gateway-api/etc/gateway.yaml"
+      ]
+    },
+    "run-all": {
+      "overrideName": true,
+      "icon": "run-all",
+      "path": "zsh",
+      "args": [
+        "-lic",
+        "cd \"${workspaceFolder}\" && ./scripts/sync-game-config.sh && ./scripts/run-all.sh && exec zsh"
+      ]
+    }
+  },
+  "terminal.integrated.defaultProfile.osx": "zsh"
+}

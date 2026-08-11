@@ -1,0 +1,9 @@
+game:
+  room_size: 4
+  round_countdown_sec: 3
+  grab_window_sec: 8
+  match_timeout_sec: 120
+  fill_bots: true
+  bot_fill_after_sec: 15
+  bot_join_interval_sec: 3
+  bot_grab_delay_ms: 1200

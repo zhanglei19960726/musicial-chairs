@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package mc;
+option go_package = "musical-chairs/rpc/pb;pb";
+
+// Redis: mc:account:{username}
+message AccountRecord {
+  string player_id = 1;
+  string password = 2;
+}
+
+// Redis: mc:token:{token}
+message TokenRecord {
+  string player_id = 1;
+}
+
+// Redis: mc:player:{player_id}
+message CharacterRecord {
+  string player_id = 1;
+  string nickname = 2;
+  string avatar = 3;
+  bool is_bot = 4;
+}
+
+// Redis: mc:match:queue list element
+message PlayerInfoRecord {
+  string player_id = 1;
+  string nickname = 2;
+  string avatar = 3;
+  bool is_bot = 4;
+}
+
+// Redis: mc:player:gw:{player_id}
+message PlayerGWRecord {
+  string gateway_id = 1;
+}
+
+// Redis: mc:player:room:{player_id}
+message PlayerRoomRecord {
+  string room_id = 1;
+}
+
+// Redis: mc:room:node:{room_id}
+message RoomNodeRecord {
+  string advertise_addr = 1;
+  string node_id = 2;
+}
+
+// Redis: mc:match:lobby:room
+message LobbyRoomRecord {
+  string room_id = 1;
+}
+
+// Redis: mc:match:lobby:since
+message LobbySinceRecord {
+  int64 since_unix = 1;
+}
+
+// Redis: mc:match:lobby:bot:next
+message LobbyBotNextRecord {
+  int64 next_unix = 1;
+}
+
+// Redis: mc:match:form_lock
+message FormLockRecord {
+  string token = 1;
+}
+
+// Redis Pub/Sub: mc:push / mc:push:gw:{id}
+message PushMessage {
+  string player_id = 1;
+  string gateway = 2;
+  StorageEnvelope envelope = 3;
+}
+
+message StorageEnvelope {
+  int32 cmd = 1;
+  int64 seq = 2;
+  int32 code = 3;
+  string msg = 4;
+  bytes data = 5;
+}

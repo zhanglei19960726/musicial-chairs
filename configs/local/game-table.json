@@ -1,0 +1,67 @@
+{
+  "version": "1",
+  "env": "local",
+  "description": "抢凳子运营配置表（由 settings.json 生成，勿手改）",
+  "generatedAt": "2026-08-10T09:47:44Z",
+  "source": "configs/local/settings.json",
+  "rows": [
+    {
+      "key": "room_size",
+      "value": 4,
+      "label": "开房人数",
+      "unit": "人",
+      "group": "匹配"
+    },
+    {
+      "key": "match_timeout_sec",
+      "value": 120,
+      "label": "匹配超时",
+      "unit": "秒",
+      "group": "匹配",
+      "note": "预留字段"
+    },
+    {
+      "key": "fill_bots",
+      "value": true,
+      "label": "是否补机器人",
+      "unit": "bool",
+      "group": "匹配"
+    },
+    {
+      "key": "bot_fill_after_sec",
+      "value": 15,
+      "label": "补 bot 等待",
+      "unit": "秒",
+      "group": "匹配"
+    },
+    {
+      "key": "bot_join_interval_sec",
+      "value": 3,
+      "label": "机器人加入间隔",
+      "unit": "秒",
+      "group": "匹配"
+    },
+    {
+      "key": "round_countdown_sec",
+      "value": 3,
+      "label": "开抢倒计时",
+      "unit": "秒",
+      "group": "对局"
+    },
+    {
+      "key": "grab_window_sec",
+      "value": 8,
+      "label": "抢凳窗口",
+      "unit": "秒",
+      "group": "对局"
+    },
+    {
+      "key": "bot_grab_delay_ms",
+      "value": 1200,
+      "label": "机器人抢凳延迟",
+      "unit": "毫秒",
+      "group": "对局",
+      "note": "实际约 [d, 2d]"
+    }
+  ]
+}

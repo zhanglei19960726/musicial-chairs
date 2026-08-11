@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package mc;
+option go_package = "musical-chairs/rpc/pb;pb";
+
+import "cmd.proto";
+
+message DispatchReq {
+  CMD cmd = 1;
+  bytes body = 2;
+  string trace_id = 3;
+  string player_id = 4;
+  string room_id = 5;
+}
+
+message DispatchResp {
+  CMD cmd = 1;
+  bytes body = 2;
+  int32 code = 3;
+  string msg = 4;
+}
+
+message DispatchJSONReq {
+  CMD cmd = 1;
+  int64 seq = 2;
+  bytes data_json = 3;
+  string trace_id = 4;
+  string player_id = 5;
+  string room_id = 6;
+}
+
+message DispatchJSONResp {
+  CMD cmd = 1;
+  int64 seq = 2;
+  int32 code = 3;
+  string msg = 4;
+  bytes data_json = 5;
+}
+
+service User {
+  rpc Dispatch(DispatchReq) returns (DispatchResp);
+  rpc DispatchJSON(DispatchJSONReq) returns (DispatchJSONResp);
+}
+
+service Match {
+  rpc Dispatch(DispatchReq) returns (DispatchResp);
+  rpc DispatchJSON(DispatchJSONReq) returns (DispatchJSONResp);
+}
+
+service Game {
+  rpc Dispatch(DispatchReq) returns (DispatchResp);
+  rpc DispatchJSON(DispatchJSONReq) returns (DispatchJSONResp);
+}

@@ -1,0 +1,10 @@
+# Direct endpoints (no etcd). Use when etcd is unavailable:
+#   go run ./user -f user/etc/user-direct.yaml
+Name: user.rpc
+ListenOn: 0.0.0.0:9001
+Mode: dev
+Timeout: 5000
+
+DataRedis:
+  Host: 127.0.0.1:6379
+  Type: node

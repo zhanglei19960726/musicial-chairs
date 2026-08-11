@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	ccmd "musical-chairs/pkg/cmd"
@@ -33,6 +34,11 @@ type Matcher struct {
 	push *push.Publisher
 	game GameCaller
 	stop chan struct{}
+
+	// 本进程内合并凑房触发，避免 5 个 Enqueue 同时抢 Redis 锁空转
+	formMu     sync.Mutex
+	formBusy   bool
+	formWanted bool
 }
 
 func New(rdb *redis.Redis, conf *gameconf.Store, pub *push.Publisher, game GameCaller) *Matcher {
@@ -51,8 +57,36 @@ func (m *Matcher) loop() {
 		case <-m.stop:
 			return
 		case <-t.C:
-			_ = m.TryFormRoom()
+			m.scheduleForm()
 		}
+	}
+}
+
+// scheduleForm 合并并发触发：已有凑房在跑则只记一笔“还要再跑”，避免相互抢锁空返回。
+func (m *Matcher) scheduleForm() {
+	m.formMu.Lock()
+	if m.formBusy {
+		m.formWanted = true
+		m.formMu.Unlock()
+		return
+	}
+	m.formBusy = true
+	m.formMu.Unlock()
+	go m.runFormWorker()
+}
+
+func (m *Matcher) runFormWorker() {
+	for {
+		_ = m.TryFormRoom()
+		m.formMu.Lock()
+		if m.formWanted {
+			m.formWanted = false
+			m.formMu.Unlock()
+			continue
+		}
+		m.formBusy = false
+		m.formMu.Unlock()
+		return
 	}
 }
 
@@ -96,7 +130,7 @@ func (m *Matcher) Enqueue(player protocol.PlayerInfo) error {
 	}
 	_ = redisx.ZAddNow(m.rdb, redisx.KeyMatchWait, player.PlayerID)
 	m.notifyQueue()
-	go func() { _ = m.TryFormRoom() }()
+	m.scheduleForm()
 	return nil
 }
 
@@ -163,33 +197,60 @@ func (m *Matcher) popNextPlayer() *protocol.PlayerInfo {
 }
 
 func (m *Matcher) TryFormRoom() error {
+	const (
+		maxLockRetry = 12
+		lockBackoff  = 25 * time.Millisecond
+	)
+	for attempt := 0; attempt < maxLockRetry; attempt++ {
+		progress, locked, err := m.tryFormRoomOnce()
+		if err != nil {
+			return err
+		}
+		if !locked {
+			time.Sleep(lockBackoff)
+			continue
+		}
+		// 持锁跑完一轮后若队列仍有人，立刻再抢锁开下一房（第 5 人不必等 1s tick）
+		waiting, _ := m.rdb.Zcard(redisx.KeyMatchWait)
+		if waiting == 0 || !progress {
+			return nil
+		}
+	}
+	return nil
+}
+
+// tryFormRoomOnce 抢 form_lock，尽量在一次持锁内开完当前能开的房（多局连开）。
+// locked=false 表示未抢到锁；progress=true 表示本轮至少开过一房或往大厅塞过人。
+func (m *Matcher) tryFormRoomOnce() (progress bool, locked bool, err error) {
 	m.reconcileMatchQueue()
 
 	lockVal := uuid.NewString()
 	lockRaw, err := redisstore.MarshalLockToken(lockVal)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	ok, err := redisx.TryLock(m.rdb, redisx.KeyMatchLock, lockRaw, 10*time.Second)
-	if err != nil || !ok {
-		return err
+	if err != nil {
+		return false, false, err
+	}
+	if !ok {
+		return false, false, nil
 	}
 	defer func() { _ = redisx.Unlock(m.rdb, redisx.KeyMatchLock, lockRaw) }()
 
 	cfg := m.conf.Get()
 	rcfg := m.roomConfig(cfg)
 	need := cfg.RoomSize
-	waiting, err := m.rdb.Zcard(redisx.KeyMatchWait)
-	if err != nil {
-		return err
-	}
-	lobbyID, _ := redisstore.GetLobbyRoom(m.rdb)
-	if waiting == 0 && lobbyID == "" {
-		return nil
-	}
 
-	//满员真人：立即开房并直接开抢
-	if waiting >= need {
+	// 满员真人：可连开多局（5 人 → 先开 4 人房，再处理第 5 人）
+	for {
+		waiting, err := m.rdb.Zcard(redisx.KeyMatchWait)
+		if err != nil {
+			return progress, true, err
+		}
+		if waiting < need {
+			break
+		}
 		var players []protocol.PlayerInfo
 		for len(players) < need {
 			p := m.popNextPlayer()
@@ -200,14 +261,31 @@ func (m *Matcher) TryFormRoom() error {
 		}
 		if len(players) < need {
 			m.requeue(players)
-			return nil
+			break
 		}
-		return m.startFullRoom(players, rcfg, false)
+		if err := m.startFullRoom(players, rcfg, false); err != nil {
+			return progress, true, err
+		}
+		progress = true
+	}
+
+	waiting, err := m.rdb.Zcard(redisx.KeyMatchWait)
+	if err != nil {
+		return progress, true, err
+	}
+	lobbyID, _ := redisstore.GetLobbyRoom(m.rdb)
+	if waiting == 0 && lobbyID == "" {
+		return progress, true, nil
 	}
 
 	if waiting > 0 {
+		before := waiting
 		if err := m.drainToLobby(rcfg); err != nil {
-			return err
+			return progress, true, err
+		}
+		after, _ := m.rdb.Zcard(redisx.KeyMatchWait)
+		if after < before {
+			progress = true
 		}
 	}
 
@@ -216,9 +294,11 @@ func (m *Matcher) TryFormRoom() error {
 		lobbyID = m.recoverLobbyID()
 	}
 	if lobbyID != "" && cfg.FillBots {
-		return m.tryGradualBots(need)
+		if err := m.tryGradualBots(need); err != nil {
+			return progress, true, err
+		}
 	}
-	return nil
+	return progress, true, nil
 }
 
 func (m *Matcher) lobbyWaitExpired(cfg gameconf.GameConfig) bool {

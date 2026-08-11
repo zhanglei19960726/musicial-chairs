@@ -7,7 +7,8 @@
 ## 设计目标
 
 - **多实例安全**：短锁 `mc:match:form_lock` 保证同一时刻只有一个实例「取人 + 开房 / 补 bot」。
-- **真人优先**：`wait` ≥ `room_size` 立即 `CreateAndStart`；否则进大厅再逐个补 bot。
+- **高并发入队**：本进程 `scheduleForm` 合并触发；抢锁失败短重试；持锁内可连开多房。
+- **真人优先**：`wait` ≥ `room_size` 立即 `CreateAndStart`（可连开）；否则进大厅再逐个补 bot。
 - **防重复入队**：已在 `wait` 拒绝再次 `START_MATCH`。
 - **失败可恢复**：`CreateLobby` / `CreateRoom` 失败时真人回队。
 
@@ -18,6 +19,7 @@
 | 入队 / 取消 | `mc:match:queue`、`mc:match:wait` | — |
 | 排队人数推送 | `ZCARD wait` → `MATCH_UPDATE.current` | `room_size` → `target` |
 | 凑房互斥 | `mc:match:form_lock`（NX，约 10s） | — |
+| 凑房触发 | 内存 `scheduleForm`（非 Redis） | — |
 | 共享大厅 | `mc:match:lobby:room` / `since` / `bot:next` | `bot_fill_after_sec`、`bot_join_interval_sec` |
 | 是否补 bot | 读 lobby + FillBots | `fill_bots` |
 | 开房人数 | — | `room_size` |
@@ -77,6 +79,12 @@ Value 编码（除 ZSet member/score）：**protobuf**，见 [`storage.proto`](.
 
 `SET key NX EX 10`；释放时反序列化校验 `token` 再 `DEL`。
 
+**并发优化：**
+
+- **本进程**：`scheduleForm` 合并多次入队触发（single-flight），避免 5 个 goroutine 同时抢锁空转。
+- **抢锁失败**：短退避重试（约 25ms × 最多 12 次），不等 1s 定时器。
+- **持锁连开**：`wait ≥ room_size` 时循环开满员房；剩余人再 `drainToLobby`（可再建新大厅）。例：5 人、`room_size=4` → 先开 4 人房，第 5 人进新大厅。
+
 ### `mc:match:lobby:*`
 
 | Key | Protobuf | 字段 | 说明 |
@@ -125,31 +133,36 @@ stateDiagram-v2
 
 ## 凑房流程（TryFormRoom）
 
-入队或每秒定时触发；先抢 `form_lock`，再「满员优先 → 入大厅 → 逐个补 bot」：
+入队经 `scheduleForm` 合并触发（或每秒 tick）；抢 `form_lock` 后「满员连开 → 入大厅 → 补 bot」：
 
 ```mermaid
 flowchart TD
-  trigger[入队或定时1s触发] --> lock{"SET form_lock NX?"}
-  lock -->|否| end1[结束_他实例在处理]
-  lock -->|是| read[读 wait 与 lobby:room]
-  read --> full{"wait大于等于room_size?"}
+  trigger[入队scheduleForm或定时1s] --> coalesce{本进程已有worker?}
+  coalesce -->|是| mark[标记formWanted稍后重跑]
+  coalesce -->|否| lock{"SET form_lock NX?"}
+  lock -->|否| retry[短退避重试]
+  retry --> lock
+  lock -->|是| full{"wait大于等于room_size?"}
   full -->|是| popFull[RPOP room_size真人]
+  popFull --> createFull[CreateAndStart]
+  createFull --> full
   full -->|否| drain{wait大于0?}
-  drain -->|是| toLobby[drainToLobby_CreateLobby]
-  drain -->|否| botFill{lobby存在且fill_bots?}
-  botFill -->|是| oneBot[tryGradualBots_每次1个bot]
-  botFill -->|否| unlock2[释放锁]
-  popFull --> createFull[CreateAndStart全真人]
-  toLobby --> unlock3[释放锁]
-  oneBot --> unlock4[释放锁]
-  createFull --> unlock5[释放锁]
+  drain -->|是| toLobby[drainToLobby可连开多个大厅]
+  drain -->|否| botFill{lobby且fill_bots?}
+  botFill -->|是| oneBot[tryGradualBots]
+  botFill -->|否| unlock[释放锁]
+  toLobby --> unlock
+  oneBot --> unlock
+  unlock --> more{队列仍有人?}
+  more -->|是| lock
+  more -->|否| done[结束]
 ```
 
-1. **抢锁失败**：他实例在处理，直接返回。
-2. **满员开房**：立即 `CreateAndStart`，不经大厅。
-3. **入大厅**：`drainToLobby`，推送 `ROOM_CREATED`，玩家离开 `wait`。
-4. **逐个补 bot**：大厅超过 `bot_fill_after_sec` 后，每隔 `bot_join_interval_sec` `FillBots(1)` → `ROOM_UPDATE`；满员后 game 开局。
-5. **无 Lua**：`SET NX` + List / ZSet 原子命令。
+1. **进程内合并**：并发 `START_MATCH` 只跑一个 worker；跑完若期间又有入队则再跑一轮。
+2. **满员连开**：一次持锁可开多局，避免第 5 人卡到下一秒。
+3. **入大厅**：`drainToLobby` 满员后继续为剩余真人建下一大厅。
+4. **跨实例**：仍靠 `form_lock`；抢不到则短重试。
+5. **无 Lua**：`SET NX` + List / ZSet。
 
 ## 凑房时序（含补机器人）
 
@@ -162,26 +175,41 @@ sequenceDiagram
   participant G as game_rpc
   participant H5
 
-  loop 每秒或入队后触发
-    M->>R: SET form_lock NX
-    alt 满员真人
-      M->>G: CreateAndStart
+  Note over M: scheduleForm合并触发_单worker
+  M->>R: SET form_lock NX
+  alt 抢锁失败
+    M->>M: 短退避后重试
+  else 持锁
+    loop wait大于等于room_size
+      M->>G: CreateAndStart满员真人
       G-->>H5: ROOM_CREATED → COUNTDOWN
-    else drainToLobby
-      M->>G: CreateLobby
-      G->>R: SET lobby:room / since
-      G-->>H5: ROOM_CREATED
-    else tryGradualBots
+    end
+    loop wait仍大于0
+      alt 无共享大厅
+        M->>G: CreateLobby
+        G->>R: SET lobby:room / since
+        G-->>H5: ROOM_CREATED
+      else 有大厅
+        M->>G: JoinRoom
+        G-->>H5: ROOM_UPDATE
+      end
+    end
+    opt lobby且fill_bots
       M->>R: GET lobby:since / bot:next
       M->>G: FillBots 1 bot
       G-->>H5: ROOM_UPDATE
-      opt 满员
-        G-->>H5: COUNTDOWN
-        M-->>H5: MATCH_UPDATE filled_bot
-      end
     end
+    M->>R: DEL form_lock
   end
 ```
+
+### 示例：5 人同时匹配（`room_size=4`）
+
+| 步骤 | 结果 |
+|------|------|
+| 5 人几乎同时 `START_MATCH` | 本进程只启动 **一个** `scheduleForm` worker |
+| 持锁发现 `wait≥4` | `CreateAndStart` 前 4 人 → 房间 A 直接开局 |
+| 剩余 1 人 | `CreateLobby` → 房间 B 大厅（等待补 bot 或更多真人） |
 
 - 进大厅后已离 `wait`，补 bot 靠 `lobby:room` + `since` + `bot:next`。
 - 排队阶段 `MATCH_UPDATE.current` = `ZCARD wait`；大厅内人数以 `ROOM_UPDATE` 为准。
@@ -190,7 +218,8 @@ sequenceDiagram
 
 未满员不立即开局：`CreateLobby` → `PhaseLobby`，客户端「等待 x/y」。  
 其他真人 `JoinRoom` 进同一 lobby；满员真人立即 `beginRound`。  
-超时后 `tryGradualBots` 逐个加 bot。
+超时后 `tryGradualBots` 逐个加 bot。  
+大厅满员后若队列仍有人，同一轮 `drainToLobby` 会再建新大厅。
 
 ## 取消匹配
 

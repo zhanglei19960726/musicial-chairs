@@ -11,7 +11,7 @@
 | 文档 | 内容 | 存储设计 |
 |------|------|----------|
 | [design/sequences.md](design/sequences.md) | 分阶段端到端时序（登录 → 对局） | 用户域、网关路由 |
-| [design/match.md](design/match.md) | 匹配状态机、凑房、补机器人 | 队列、wait、lobby、锁 |
+| [design/match.md](design/match.md) | 匹配状态机、凑房（连开多房 / scheduleForm）、补机器人 | 队列、wait、lobby、锁 |
 | [design/room.md](design/room.md) | 房间状态机、抢凳、退出与登出 | 亲和、内存 Actor、排行榜 |
 | [design/concurrency.md](design/concurrency.md) | 房间亲和与 Actor 并发 | 跨实例 Key 与锁 |
 | [api.md](api.md) | HTTP / WS 接口与鉴权 | 推送 Pub/Sub、读榜 API |

@@ -11,7 +11,7 @@
 | 跨实例 | 房间亲和 | `mc:room:node:{roomId}` → `RoomNodeRecord`（pb） |
 | 单房间 | Actor `inbox` 串行 | 内存 stools / phase / alive |
 | 定时器 | 只投 inbox，禁止直接改 stools | — |
-| 匹配 | `SET NX` 短锁 + List/ZSet | `mc:match:form_lock` → `FormLockRecord`（pb，EX 10s） |
+| 匹配 | `SET NX` 短锁 + List/ZSet；进程内 `scheduleForm` 合并 | `mc:match:form_lock` → `FormLockRecord`（pb，EX 10s） |
 
 ## 存储设计
 
@@ -20,16 +20,16 @@ Value 为 protobuf，见 [`storage.proto`](../../rpc/proto/storage.proto)。
 | Key | Redis 类型 | Protobuf | 读写方 |
 |-----|------------|----------|--------|
 | `mc:room:node:{roomId}` | String | `RoomNodeRecord`（`advertise_addr` + `node_id`） | game 写；gateway 抢凳读 `advertise_addr` |
-| `mc:match:form_lock` | String | `FormLockRecord`（`token`） | match 凑房互斥，EX ≈10s |
+| `mc:match:form_lock` | String | `FormLockRecord`（`token`） | match 凑房互斥，EX ≈10s；抢锁失败短重试 |
 
-房间内存结构与 phase 见 [room.md#存储设计](room.md#存储设计)；匹配队列见 [match.md#存储设计](match.md#存储设计)。
+房间内存结构与 phase 见 [room.md#存储设计](room.md#存储设计)；匹配队列与连开多房见 [match.md#凑房流程tryformroom](match.md#凑房流程tryformroom)。
 
 ## 职责
 
 - **跨实例**：开房时写入 `AdvertiseAddr`；gateway 抢凳读 Key 直连，不走 etcd 随机负载。
 - **单房间**：Grab / Tick / Settle 按 inbox 到达顺序处理，先到先得无需分布式锁。
 - **定时器**：消除定时器与请求处理之间的竞态。
-- **匹配**：多 match 实例靠 `form_lock` 互斥凑房；**无 Lua**。
+- **匹配**：多 match 实例靠 `form_lock` 互斥；单实例用 `scheduleForm` 合并并发入队触发，持锁可连开多房；抢不到锁则短退避重试；**无 Lua**。
 
 ## 配置与运维注意
 

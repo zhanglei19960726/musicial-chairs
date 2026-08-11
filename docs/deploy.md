@@ -104,7 +104,7 @@ cd app/gateway-api && goctl api go -api gateway.api -dir . -style goZero
 确认 Redis 已启动。go-zero `Get` 缺 key 时返回空串而非 `redis.Nil`。
 
 **4. 匹配卡住 / 不进房**  
-需已建角色；**四个 RPC + gateway 均需运行**（尤其 `game-rpc`，etcd 中应有 `game.rpc`）；重复点匹配返回 `already matching`；单人需先等 `bot_fill_after_sec` 再每隔 `bot_join_interval_sec` 来一个 bot；看 match 日志。
+需已建角色；**四个 RPC + gateway 均需运行**（尤其 `game-rpc`，etcd 中应有 `game.rpc`）；重复点匹配返回 `already matching`；单人需先等 `bot_fill_after_sec` 再每隔 `bot_join_interval_sec` 来一个 bot；多人同时入队应由一次凑房连开多房（见 [match.md](design/match.md#示例5-人同时匹配room_size4)）；看 match 日志。
 
 **5. 能进房不能抢凳**  
 是否已 `ROUND_START`；`AdvertiseAddr` 是否可达；查 `mc:room:node:*`。

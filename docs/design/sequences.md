@@ -145,6 +145,7 @@ sequenceDiagram
   GW->>Match: DispatchJSON
   Match->>Redis: LPUSH mc:match:queue
   Match->>Redis: ZADD mc:match:wait
+  Match->>Match: scheduleForm合并触发凑房
   Match-->>GW: START_MATCH_RSP
   GW-->>H5: START_MATCH_RSP
   Match->>Redis: PUBLISH MATCH_UPDATE
@@ -152,16 +153,18 @@ sequenceDiagram
   GW-->>H5: MATCH_UPDATE
 ```
 
-| 步骤 | Redis | 配置 |
-|------|-------|------|
+| 步骤 | Redis / 行为 | 配置 |
+|------|--------------|------|
 | 入队 | `mc:match:queue` + `mc:match:wait` | `room_size` → `MATCH_UPDATE.target` |
 | 防重复 | `ZSCORE wait` | 已在队列 → `already matching` |
+| 触发凑房 | `scheduleForm`（进程内合并，见 [match.md](match.md#凑房流程tryformroom)） | — |
 
 Key 类型与字段见 [match.md#存储设计](match.md#存储设计)。
 
 ## 4. 开房与大厅时序
 
-未满员：`drainToLobby` → `PhaseLobby` + `ROOM_CREATED`；再按间隔 `FillBots`（每次 1 bot）→ `ROOM_UPDATE`；满员后倒计时。
+未满员：`drainToLobby` → `PhaseLobby` + `ROOM_CREATED`；再按间隔 `FillBots`（每次 1 bot）→ `ROOM_UPDATE`；满员后倒计时。  
+`wait ≥ room_size` 时优先 `CreateAndStart` 连开满员房；剩余玩家再建大厅。详见 [match.md](match.md#示例5-人同时匹配room_size4)。
 
 ```mermaid
 sequenceDiagram

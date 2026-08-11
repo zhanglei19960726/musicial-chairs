@@ -24,8 +24,6 @@ Key 常量：[`pkg/redisx/redisx.go`](../pkg/redisx/redisx.go)
 Protobuf 定义：[`rpc/proto/storage.proto`](../rpc/proto/storage.proto)（读写封装 [`pkg/redisstore`](../pkg/redisstore/store.go)）  
 连接字段名：各服务 yaml 使用 **`DataRedis`**。
 
-首次启动（或从 JSON 存储升级）时，任意服务连接 Redis 会**一次性**清除旧 `mc:*` 数据并写入版本标记 `mc:storage:v2`。
-
 ### Redis 数据类型速查
 
 | Redis 类型 | 本项目用途 | Value 编码 |

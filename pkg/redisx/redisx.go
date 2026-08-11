@@ -2,7 +2,6 @@ package redisx
 
 import (
 	"fmt"
-	"log"
 	"time"
 
 	"musical-chairs/rpc/pb"
@@ -11,39 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const storageVersionKey = "mc:storage:v2"
-
 func MustNew(c redis.RedisConf) *redis.Redis {
-	rdb := redis.MustNewRedis(c)
-	if err := migrateStorage(rdb); err != nil {
-		log.Printf("[redisx] storage migration: %v", err)
-	}
-	return rdb
-}
-
-// migrateStorage removes legacy JSON-era mc:* keys once when upgrading to protobuf storage.
-func migrateStorage(rdb *redis.Redis) error {
-	if v, _ := rdb.Get(storageVersionKey); v == "1" {
-		return nil
-	}
-	keys, err := rdb.Keys("mc:*")
-	if err != nil {
-		return err
-	}
-	var toDel []string
-	for _, k := range keys {
-		if k == storageVersionKey {
-			continue
-		}
-		toDel = append(toDel, k)
-	}
-	if len(toDel) > 0 {
-		if _, err := rdb.Del(toDel...); err != nil {
-			return err
-		}
-		log.Printf("[redisx] purged %d legacy redis keys (JSON → protobuf)", len(toDel))
-	}
-	return rdb.Set(storageVersionKey, "1")
+	return redis.MustNewRedis(c)
 }
 
 const (
